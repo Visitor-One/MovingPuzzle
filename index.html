@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<meta name="theme-color" content="#101318">
+<title>Schiebepuzzle</title>
+<style>
+:root{--gap:8px;--radius:18px}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent;user-select:none}
+html,body{margin:0;min-height:100%;background:#101318;color:#f6f7f9;font-family:-apple-system,BlinkMacSystemFont,"SF Pro Display","Segoe UI",sans-serif}
+body{min-height:100dvh;display:flex;justify-content:center}
+.app{width:min(94vw,560px);padding:max(18px,env(safe-area-inset-top)) 0 max(22px,env(safe-area-inset-bottom));display:flex;flex-direction:column;align-items:center}
+h1{font-size:clamp(25px,6vw,38px);margin:4px 0 16px;letter-spacing:-.8px}
+.controls{width:100%;display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:12px}
+select,button{appearance:none;border:0;border-radius:14px;background:#242a33;color:#fff;font:700 16px inherit;padding:13px 14px;text-align:center}
+select{font-weight:700;text-align-last:center}
+button:active{transform:scale(.98)}
+.stats{width:100%;display:flex;justify-content:space-between;gap:10px;margin:2px 0 12px;color:#b9c0ca;font-size:15px}
+.stat{background:#191e25;border-radius:12px;padding:9px 13px;flex:1;text-align:center}
+.stat b{color:#fff;font-variant-numeric:tabular-nums}
+.board-wrap{width:100%;display:flex;justify-content:center}
+.board{position:relative;width:100%;background:#080a0d;border-radius:24px;padding:var(--gap);box-shadow:0 18px 55px #0008,inset 0 0 0 1px #ffffff10}
+.tile{position:absolute;display:flex;align-items:center;justify-content:center;border-radius:var(--radius);background:linear-gradient(145deg,#f4f5f7,#cfd4da);color:#171a1f;font-weight:800;font-size:clamp(28px,10vw,54px);box-shadow:0 5px 12px #0008,inset 0 1px 0 #fff;cursor:pointer;transition:transform .16s cubic-bezier(.2,.8,.2,1);font-variant-numeric:tabular-nums}
+.tile:active{filter:brightness(.92)}
+.message{min-height:42px;margin-top:15px;text-align:center;font-weight:800;font-size:20px;color:#7ee787}
+.hint{margin-top:4px;color:#777f89;font-size:13px;text-align:center}
+@media (max-height:650px){h1{margin-bottom:9px}.app{padding-top:8px}.controls{margin-bottom:7px}.stats{margin-bottom:7px}.message{margin-top:8px}}
+</style>
+</head>
+<body>
+<main class="app">
+  <h1>Schiebepuzzle</h1>
+  <div class="controls">
+    <select id="size" aria-label="Spielfeldgröße">
+      <option value="3x3">3 × 3</option>
+      <option value="3x4">3 × 4</option>
+      <option value="4x4">4 × 4</option>
+      <option value="4x5">4 × 5</option>
+      <option value="5x5">5 × 5</option>
+    </select>
+    <button id="newGame">Neu mischen</button>
+  </div>
+  <div class="stats">
+    <div class="stat">Züge: <b id="moves">0</b></div>
+    <div class="stat">Zeit: <b id="time">00:00</b></div>
+  </div>
+  <div class="board-wrap"><div id="board" class="board"></div></div>
+  <div id="message" class="message"></div>
+  <div class="hint">Tippe auf eine Kachel neben dem freien Feld.</div>
+</main>
+
+<script>
+const boardEl=document.getElementById('board');
+const sizeEl=document.getElementById('size');
+const movesEl=document.getElementById('moves');
+const timeEl=document.getElementById('time');
+const msgEl=document.getElementById('message');
+let cols=3,rows=3,state=[],moves=0,startTime=null,timer=null,won=false;
+const GAP=8;
+
+function parseSize(){
+  [cols,rows]=sizeEl.value.split('x').map(Number);
+}
+function solvedState(){
+  return [...Array(cols*rows-1)].map((_,i)=>i+1).concat(0);
+}
+function neighbors(index){
+  const x=index%cols,y=Math.floor(index/cols),a=[];
+  if(x>0)a.push(index-1);
+  if(x<cols-1)a.push(index+1);
+  if(y>0)a.push(index-cols);
+  if(y<rows-1)a.push(index+cols);
+  return a;
+}
+function shuffle(){
+  state=solvedState();
+  let blank=state.length-1,prev=-1;
+  const steps=Math.max(120,cols*rows*30);
+  for(let i=0;i<steps;i++){
+    let n=neighbors(blank).filter(v=>v!==prev);
+    const next=n[Math.floor(Math.random()*n.length)];
+    [state[blank],state[next]]=[state[next],state[blank]];
+    prev=blank; blank=next;
+  }
+  if(isSolved()) return shuffle();
+}
+function isSolved(){
+  const s=solvedState();
+  return state.every((v,i)=>v===s[i]);
+}
+function dimensions(){
+  const maxW=boardEl.parentElement.clientWidth;
+  const availableH=window.innerHeight-215;
+  const cellW=(maxW-GAP*2)/cols;
+  const targetW=Math.min(maxW, Math.max(220,(availableH-GAP*2)*cols/rows));
+  const cell=(targetW-GAP*2)/cols;
+  return {w:targetW,h:cell*rows+GAP*2,cell};
+}
+function render(rebuild=false){
+  const d=dimensions();
+  boardEl.style.width=d.w+'px';
+  boardEl.style.height=d.h+'px';
+  if(rebuild){
+    boardEl.innerHTML='';
+    for(let n=1;n<cols*rows;n++){
+      const t=document.createElement('div');
+      t.className='tile'; t.textContent=n; t.dataset.n=n;
+      t.addEventListener('click',()=>moveTile(n));
+      boardEl.appendChild(t);
+    }
+  }
+  boardEl.querySelectorAll('.tile').forEach(t=>{
+    const n=+t.dataset.n,idx=state.indexOf(n),x=idx%cols,y=Math.floor(idx/cols);
+    const sz=d.cell-GAP;
+    t.style.width=sz+'px'; t.style.height=sz+'px';
+    t.style.left=(GAP+GAP/2)+'px'; t.style.top=(GAP+GAP/2)+'px';
+    t.style.transform=`translate(${x*d.cell}px,${y*d.cell}px)`;
+    t.style.fontSize=Math.max(22,Math.min(54,sz*.42))+'px';
+  });
+}
+function moveTile(n){
+  if(won)return;
+  const idx=state.indexOf(n),blank=state.indexOf(0);
+  if(!neighbors(blank).includes(idx))return;
+  if(startTime===null){startTime=Date.now(); startTimer();}
+  [state[idx],state[blank]]=[state[blank],state[idx]];
+  moves++;movesEl.textContent=moves;render();
+  if(isSolved()){
+    won=true;stopTimer();
+    msgEl.textContent=`Geschafft! ${moves} Züge · ${timeEl.textContent}`;
+    if(navigator.vibrate)navigator.vibrate([60,50,100]);
+  }
+}
+function startTimer(){
+  clearInterval(timer);
+  timer=setInterval(updateTime,250);
+  updateTime();
+}
+function stopTimer(){clearInterval(timer);timer=null;updateTime()}
+function updateTime(){
+  if(startTime===null)return;
+  const sec=Math.floor((Date.now()-startTime)/1000);
+  const m=Math.floor(sec/60),s=sec%60;
+  timeEl.textContent=String(m).padStart(2,'0')+':'+String(s).padStart(2,'0');
+}
+function newGame(){
+  parseSize();stopTimer();startTime=null;moves=0;won=false;
+  movesEl.textContent='0';timeEl.textContent='00:00';msgEl.textContent='';
+  shuffle();render(true);
+}
+sizeEl.addEventListener('change',newGame);
+document.getElementById('newGame').addEventListener('click',newGame);
+window.addEventListener('resize',()=>render());
+newGame();
+</script>
+</body>
+</html>
